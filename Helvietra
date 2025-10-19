@@ -1,0 +1,616 @@
+‎--[[
+‎HELVIETRA VIP v3.9 — SPACIOUS NEON (Full Source)
+‎Target: Delta Executor (mobile). Theme: Light Neon (cyan/blue).
+‎Features:
+‎- Draggable "Open HELVIETRA" launcher (always visible)
+‎- Fade-in/fade-out animations
+‎- X minimize -> show neon "Helvietra VIPP" restore text
+‎- Spacious layout: padding, margins, UIListLayout spacing increased
+‎- 3:2 ratio (spacious medium default)
+‎- Slider scale (70% - 130%)
+‎- Save / TP / Delete / Clear All
+‎- Start/Stop auto-teleport with delay +/- controls
+‎- Auto-respawn toggle
+‎- Autosave every 30s + persistent save via writefile/readfile
+‎- Comments included for easy editing
+‎]]
+‎
+‎-- Services
+‎local Players = game:GetService("Players")
+‎local TweenService = game:GetService("TweenService")
+‎local HttpService = game:GetService("HttpService")
+‎local StarterGui = game:GetService("StarterGui")
+‎local UIS = game:GetService("UserInputService")
+‎local RunService = game:GetService("RunService")
+‎
+‎local player = Players.LocalPlayer
+‎
+‎-- ---------- Helper: HumanoidRootPart (HRP) ----------
+‎local function waitForHRP()
+‎    local c = player.Character or player.CharacterAdded:Wait()
+‎    return c:WaitForChild("HumanoidRootPart")
+‎end
+‎local HRP = nil
+‎local function updateHRP()
+‎    pcall(function() HRP = waitForHRP() end)
+‎end
+‎updateHRP()
+‎player.CharacterAdded:Connect(updateHRP)
+‎
+‎-- ---------- Persistent Data ----------
+‎getgenv().HelvietraVIP = getgenv().HelvietraVIP or {
+‎    checkpoints = {}, -- { {pos={x,y,z}, look={x,y,z}}, ... }
+‎    delay = 2,
+‎    auto = false,
+‎    autorespawn = false,
+‎    scale = 0.9 -- default scale (90%)
+‎}
+‎local DATA = getgenv().HelvietraVIP
+‎local FILE_NAME = "HelvietraVIP_SaveData.json"
+‎
+‎local function safeRead(name)
+‎    if isfile and isfile(name) and readfile then
+‎        local ok, c = pcall(readfile, name)
+‎        if ok then return c end
+‎    end
+‎    return nil
+‎end
+‎local function safeWrite(name, content)
+‎    if writefile then
+‎        pcall(writefile, name, content)
+‎    end
+‎end
+‎
+‎-- load existing data if present
+‎do
+‎    local raw = safeRead(FILE_NAME)
+‎    if raw then
+‎        local ok, dec = pcall(HttpService.JSONDecode, HttpService, raw)
+‎        if ok and type(dec) == "table" then
+‎            DATA.checkpoints = dec
+‎        end
+‎    end
+‎end
+‎
+‎local function saveToFile()
+‎    pcall(function()
+‎        local enc = HttpService:JSONEncode(DATA.checkpoints)
+‎        safeWrite(FILE_NAME, enc)
+‎    end)
+‎end
+‎
+‎-- autosave loop (30s)
+‎spawn(function()
+‎    while task.wait(30) do
+‎        pcall(saveToFile)
+‎    end
+‎end)
+‎
+‎-- ---------- UI Cleanup ----------
+‎local playerGui = player:WaitForChild("PlayerGui")
+‎if playerGui:FindFirstChild("HelvietraVIP_GUI") then
+‎    playerGui.HelvietraVIP_GUI:Destroy()
+‎end
+‎
+‎-- ---------- ScreenGui ----------
+‎local screenGui = Instance.new("ScreenGui")
+‎screenGui.Name = "HelvietraVIP_GUI"
+‎screenGui.ResetOnSpawn = false
+‎screenGui.Parent = playerGui
+‎
+‎-- ---------- Constants & base size (3:2) ----------
+‎local BASE_W, BASE_H = 540, 360 -- wider & spacious but still 3:2
+‎local MIN_SCALE, MAX_SCALE = 0.7, 1.3
+‎
+‎-- ---------- OPEN LAUNCHER (Draggable) ----------
+‎local openBtn = Instance.new("TextButton", screenGui)
+‎openBtn.Name = "OpenHelvietra"
+‎openBtn.AnchorPoint = Vector2.new(0.5, 0)
+‎openBtn.Position = UDim2.new(0.5, 0, 0, 10)
+‎openBtn.Size = UDim2.new(0, 220, 0, 44)
+‎openBtn.Text = "Open HELVIETRA"
+‎openBtn.Font = Enum.Font.GothamBold
+‎openBtn.TextScaled = true
+‎openBtn.TextColor3 = Color3.fromRGB(8, 20, 30)
+‎openBtn.BackgroundColor3 = Color3.fromRGB(0, 195, 240) -- neon cyan
+‎openBtn.BorderSizePixel = 0
+‎openBtn.AutoButtonColor = false
+‎local openCorner = Instance.new("UICorner", openBtn); openCorner.CornerRadius = UDim.new(0, 10)
+‎local openGlow = Instance.new("Frame", screenGui)
+‎openGlow.AnchorPoint = Vector2.new(0.5, 0)
+‎openGlow.Position = openBtn.Position
+‎openGlow.Size = UDim2.new(0, 230, 0, 50)
+‎openGlow.BackgroundTransparency = 0.9
+‎openGlow.BorderSizePixel = 0
+‎local glowGrad = Instance.new("UIGradient", openGlow)
+‎glowGrad.Color = ColorSequence.new{ColorSequenceKeypoint.new(0, Color3.fromRGB(120,220,255)), ColorSequenceKeypoint.new(1, Color3.fromRGB(0,180,220))}
+‎openGlow.ZIndex = openBtn.ZIndex - 1
+‎
+‎-- make openBtn draggable (touch/mouse)
+‎do
+‎    local dragging, lastPos = false, nil
+‎    openBtn.InputBegan:Connect(function(input)
+‎        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+‎            dragging = true
+‎            lastPos = input.Position
+‎            input.Changed:Connect(function()
+‎                if input.UserInputState == Enum.UserInputState.End then
+‎                    dragging = false
+‎                end
+‎            end)
+‎        end
+‎    end)
+‎    UIS.InputChanged:Connect(function(input)
+‎        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+‎            local delta = input.Position - lastPos
+‎            lastPos = input.Position
+‎            local guiPos = openBtn.Position
+‎            local newX = guiPos.X.Offset + delta.X
+‎            local newY = guiPos.Y.Offset + delta.Y
+‎            openBtn.Position = UDim2.new(0, newX, 0, newY)
+‎            openGlow.Position = openBtn.Position
+‎        end
+‎    end)
+‎end
+‎
+‎-- ---------- MAIN FRAME (hidden initially) ----------
+‎local main = Instance.new("Frame", screenGui)
+‎main.Name = "Main"
+‎main.Size = UDim2.new(0, BASE_W * (DATA.scale or 1), 0, BASE_H * (DATA.scale or 1))
+‎main.Position = UDim2.new(0.5, - (BASE_W * (DATA.scale or 1))/2, 0, 70) -- slightly lower so not overlap openBtn
+‎main.BackgroundColor3 = Color3.fromRGB(22,28,36) -- dark background
+‎main.BorderSizePixel = 0
+‎main.Active = true
+‎main.Draggable = true
+‎main.Visible = false
+‎local mainCorner = Instance.new("UICorner", main); mainCorner.CornerRadius = UDim.new(0,14)
+‎local mainStroke = Instance.new("UIStroke", main); mainStroke.Thickness = 2; mainStroke.Color = Color3.fromRGB(0,170,230)
+‎
+‎-- UIAspectRatio for consistency
+‎local aspect = Instance.new("UIAspectRatioConstraint", main)
+‎aspect.AspectRatio = 3/2
+‎
+‎-- Gloss + subtle gradient (light neon feel)
+‎local gloss = Instance.new("Frame", main); gloss.Size = UDim2.new(1,0,0.26,0); gloss.Position = UDim2.new(0,0,0,0)
+‎gloss.BackgroundTransparency = 0.92; gloss.BorderSizePixel = 0
+‎local gGrad = Instance.new("UIGradient", gloss)
+‎gGrad.Color = ColorSequence.new{ColorSequenceKeypoint.new(0, Color3.fromRGB(255,255,255)), ColorSequenceKeypoint.new(1, Color3.fromRGB(255,255,255))}
+‎gGrad.Rotation = 0
+‎
+‎-- ---------- TITLE (rainbow moving) ----------
+‎local title = Instance.new("TextLabel", main)
+‎title.Size = UDim2.new(1, -24, 0, 40)
+‎title.Position = UDim2.new(0, 12, 0, 10)
+‎title.BackgroundTransparency = 1
+‎title.Font = Enum.Font.GothamBlack
+‎title.TextScaled = true
+‎title.Text = "HELVIETRA VIP - AUTO TELEPORT"
+‎title.TextColor3 = Color3.new(1,1,1)
+‎title.TextStrokeTransparency = 0.65
+‎
+‎-- rainbow loop (run in spawn)
+‎do
+‎    spawn(function()
+‎        while title and title.Parent do
+‎            local t = tick() * 0.7
+‎            title.TextColor3 = Color3.fromHSV((t % 1), 0.95, 1)
+‎            task.wait(0.03)
+‎        end
+‎    end)
+‎end
+‎
+‎-- ---------- Top controls area: small buttons (= + -) and X ----------
+‎local topLeftX = 12
+‎local function smallBtn(parent, txt, x)
+‎    local b = Instance.new("TextButton", parent)
+‎    b.Size = UDim2.new(0,32,0,32)
+‎    b.Position = UDim2.new(0, x, 0, 12)
+‎    b.Text = txt
+‎    b.Font = Enum.Font.GothamBlack
+‎    b.TextScaled = true
+‎    b.TextColor3 = Color3.new(1,1,1)
+‎    b.BackgroundColor3 = Color3.fromRGB(50,56,70)
+‎    b.BorderSizePixel = 0
+‎    Instance.new("UICorner", b).CornerRadius = UDim.new(0,8)
+‎    return b
+‎end
+‎
+‎local btnCollapse = smallBtn(main, "=", 0.03)
+‎local btnInc = smallBtn(main, "+", 0.12)
+‎local btnDec = smallBtn(main, "-", 0.21)
+‎
+‎local btnX = Instance.new("TextButton", main)
+‎btnX.Size = UDim2.new(0,36,0,36)
+‎btnX.Position = UDim2.new(0.93, -36, 0, 10)
+‎btnX.AnchorPoint = Vector2.new(0,0)
+‎btnX.Text = "X"
+‎btnX.Font = Enum.Font.GothamBlack
+‎btnX.TextScaled = true
+‎btnX.TextColor3 = Color3.new(1,1,1)
+‎btnX.BackgroundColor3 = Color3.fromRGB(215,60,80)
+‎btnX.BorderSizePixel = 0
+‎Instance.new("UICorner", btnX).CornerRadius = UDim.new(0,10)
+‎
+‎-- ---------- SCALE SLIDER (with clear spacing) ----------
+‎local scaleLabel = Instance.new("TextLabel", main)
+‎scaleLabel.Size = UDim2.new(0.6, 0, 0, 20)
+‎scaleLabel.Position = UDim2.new(0.2, 0, 0, 58) -- margin top 15 px from title
+‎scaleLabel.BackgroundTransparency = 1
+‎scaleLabel.Font = Enum.Font.GothamBold
+‎scaleLabel.TextScaled = true
+‎scaleLabel.TextColor3 = Color3.fromRGB(240,240,240)
+‎scaleLabel.Text = "Scale: " .. tostring(math.floor((DATA.scale or 0.9) * 100)) .. "%"
+‎
+‎local sliderBG = Instance.new("Frame", main)
+‎sliderBG.Size = UDim2.new(0.72, 0, 0, 10)
+‎sliderBG.Position = UDim2.new(0.14, 0, 0, 82)
+‎sliderBG.BackgroundColor3 = Color3.fromRGB(28,34,46)
+‎Instance.new("UICorner", sliderBG).CornerRadius = UDim.new(0, 6)
+‎local sliderFill = Instance.new("Frame", sliderBG)
+‎sliderFill.Size = UDim2.new( ( (DATA.scale or 0.9) - MIN_SCALE) / (MAX_SCALE - MIN_SCALE), 0, 1, 0)
+‎sliderFill.BackgroundColor3 = Color3.fromRGB(0,180,230)
+‎Instance.new("UICorner", sliderFill).CornerRadius = UDim.new(0,6)
+‎
+‎-- ---------- CONTENT (left list + right controls) ----------
+‎local content = Instance.new("Frame", main)
+‎content.Size = UDim2.new(1, -28, 1, -120)
+‎content.Position = UDim2.new(0, 14, 0, 108)
+‎content.BackgroundTransparency = 1
+‎
+‎-- LEFT: Checkpoint list (spacious)
+‎local left = Instance.new("Frame", content)
+‎left.Size = UDim2.new(0.62, 0, 1, 0)
+‎left.Position = UDim2.new(0, 0, 0, 0)
+‎left.BackgroundTransparency = 1
+‎
+‎local scroll = Instance.new("ScrollingFrame", left)
+‎scroll.Size = UDim2.new(1, 0, 1, 0)
+‎scroll.Position = UDim2.new(0, 0, 0, 0)
+‎scroll.BackgroundTransparency = 1
+‎scroll.ScrollBarThickness = 8
+‎local listLayout = Instance.new("UIListLayout", scroll)
+‎listLayout.Padding = UDim.new(0, 12) -- increase spacing between rows
+‎listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+‎local contentPadding = Instance.new("UIPadding", scroll)
+‎contentPadding.PaddingLeft = UDim.new(0, 8)
+‎contentPadding.PaddingRight = UDim.new(0, 8)
+‎contentPadding.PaddingTop = UDim.new(0, 6)
+‎contentPadding.PaddingBottom = UDim.new(0, 6)
+‎
+‎-- RIGHT: Controls column with larger vertical spacing
+‎local right = Instance.new("Frame", content)
+‎right.Size = UDim2.new(0.36, 0, 1, 0)
+‎right.Position = UDim2.new(0.64, 0, 0, 0)
+‎right.BackgroundTransparency = 1
+‎
+‎local function makeControlButton(text, y, color)
+‎    local shadow = Instance.new("Frame", right)
+‎    shadow.Size = UDim2.new(0.92, 0, 0, 46)
+‎    shadow.Position = UDim2.new(0.04, 0, y, 0)
+‎    shadow.BackgroundColor3 = Color3.fromRGB(5,5,5)
+‎    shadow.BackgroundTransparency = 0.6
+‎    shadow.BorderSizePixel = 0
+‎    Instance.new("UICorner", shadow).CornerRadius = UDim.new(0, 10)
+‎
+‎    local b = Instance.new("TextButton", right)
+‎    b.Size = UDim2.new(0.92, 0, 0, 46)
+‎    b.Position = UDim2.new(0.04, 0, y, 0)
+‎    b.Font = Enum.Font.GothamBold
+‎    b.TextScaled = true
+‎    b.Text = text
+‎    b.TextColor3 = Color3.new(1,1,1)
+‎    b.BackgroundColor3 = color
+‎    b.BorderSizePixel = 0
+‎    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 10)
+‎
+‎    -- semi-3D press effect
+‎    b.MouseButton1Down:Connect(function()
+‎        pcall(function() TweenService:Create(b, TweenInfo.new(0.06), {Size = UDim2.new(0.92,0,0,42)}):Play() end)
+‎    end)
+‎    b.MouseButton1Up:Connect(function()
+‎        pcall(function() TweenService:Create(b, TweenInfo.new(0.06), {Size = UDim2.new(0.92,0,0,46)}):Play() end)
+‎    end)
+‎    return b
+‎end
+‎
+‎local btnSave = makeControlButton("💾 SAVE", 0.00, Color3.fromRGB(24,160,240))
+‎local btnStart = makeControlButton("▶ START", 0.14, Color3.fromRGB(0,190,110))
+‎local btnAutoResp = makeControlButton("AUTO RESPAWN: OFF", 0.28, Color3.fromRGB(140,120,210))
+‎local btnClear = makeControlButton("🧹 CLEAR ALL", 0.42, Color3.fromRGB(220,70,70))
+‎
+‎-- Delay controls in right column (spacious)
+‎local delayFrame = Instance.new("Frame", right)
+‎delayFrame.Size = UDim2.new(0.92, 0, 0, 56)
+‎delayFrame.Position = UDim2.new(0.04, 0, 0.62, 0)
+‎delayFrame.BackgroundTransparency = 1
+‎
+‎local btnDelayMinus = Instance.new("TextButton", delayFrame)
+‎btnDelayMinus.Size = UDim2.new(0.28, 0, 0, 46)
+‎btnDelayMinus.Position = UDim2.new(0, 0, 0, 0)
+‎btnDelayMinus.Text = "-"
+‎btnDelayMinus.Font = Enum.Font.GothamBlack
+‎btnDelayMinus.TextScaled = true
+‎btnDelayMinus.TextColor3 = Color3.new(1,1,1)
+‎btnDelayMinus.BackgroundColor3 = Color3.fromRGB(36,40,55)
+‎Instance.new("UICorner", btnDelayMinus).CornerRadius = UDim.new(0,10)
+‎
+‎local delayLabel = Instance.new("TextLabel", delayFrame)
+‎delayLabel.Size = UDim2.new(0.44, 0, 0, 46)
+‎delayLabel.Position = UDim2.new(0.31, 0, 0, 0)
+‎delayLabel.BackgroundTransparency = 1
+‎delayLabel.Font = Enum.Font.GothamBold
+‎delayLabel.TextScaled = true
+‎delayLabel.Text = tostring(DATA.delay or 2)
+‎delayLabel.TextColor3 = Color3.new(1,1,1)
+‎
+‎local btnDelayPlus = Instance.new("TextButton", delayFrame)
+‎btnDelayPlus.Size = UDim2.new(0.28, 0, 0, 46)
+‎btnDelayPlus.Position = UDim2.new(0.72, 0, 0, 0)
+‎btnDelayPlus.Text = "+"
+‎btnDelayPlus.Font = Enum.Font.GothamBlack
+‎btnDelayPlus.TextScaled = true
+‎btnDelayPlus.TextColor3 = Color3.new(1,1,1)
+‎btnDelayPlus.BackgroundColor3 = Color3.fromRGB(36,40,55)
+‎Instance.new("UICorner", btnDelayPlus).CornerRadius = UDim.new(0,10)
+‎
+‎-- ---------- Helpers convert CFrame <-> storable table ----------
+‎local function cfToTable(cf)
+‎    local p = cf.Position; local l = cf.LookVector
+‎    return {pos = {p.X, p.Y, p.Z}, look = {l.X, l.Y, l.Z}}
+‎end
+‎local function tableToCF(t)
+‎    if not t or not t.pos or not t.look then return nil end
+‎    local p = t.pos; local l = t.look
+‎    local pos = Vector3.new(p[1], p[2], p[3]); local look = Vector3.new(l[1], l[2], l[3])
+‎    return CFrame.new(pos, pos + look)
+‎end
+‎
+‎-- ---------- Populate checkpoint list (refresh) ----------
+‎local function refreshList()
+‎    for _, ch in pairs(scroll:GetChildren()) do
+‎        if ch:IsA("Frame") then ch:Destroy() end
+‎    end
+‎
+‎    for i, cp in ipairs(DATA.checkpoints) do
+‎        local row = Instance.new("Frame", scroll)
+‎        row.Size = UDim2.new(1, -12, 0, 56) -- taller rows for readability
+‎        row.BackgroundColor3 = Color3.fromRGB(30,34,44)
+‎        row.Position = UDim2.new(0, 6, 0, 0)
+‎        Instance.new("UICorner", row).CornerRadius = UDim.new(0, 10)
+‎
+‎        local lbl = Instance.new("TextLabel", row)
+‎        lbl.Size = UDim2.new(0.58, 0, 1, 0)
+‎        lbl.Position = UDim2.new(0, 12, 0, 0)
+‎        lbl.BackgroundTransparency = 1
+‎        lbl.Font = Enum.Font.GothamBold
+‎        lbl.TextScaled = true
+‎        lbl.Text = "📍 POSISI " .. tostring(i)
+‎        lbl.TextColor3 = Color3.fromRGB(0,200,220)
+‎
+‎        local tp = Instance.new("TextButton", row)
+‎        tp.Size = UDim2.new(0.2, 0, 0.7, 0)
+‎        tp.Position = UDim2.new(0.62, 0, 0.15, 0)
+‎        tp.Text = "TP"
+‎        tp.Font = Enum.Font.GothamBold
+‎        tp.TextScaled = true
+‎        tp.BackgroundColor3 = Color3.fromRGB(18,140,67)
+‎        tp.TextColor3 = Color3.new(1,1,1)
+‎        Instance.new("UICorner", tp).CornerRadius = UDim.new(0, 8)
+‎
+‎        local del = Instance.new("TextButton", row)
+‎        del.Size = UDim2.new(0.12, 0, 0.7, 0)
+‎        del.Position = UDim2.new(0.84, 0, 0.15, 0)
+‎        del.Text = "🗑️"
+‎        del.Font = Enum.Font.GothamBold
+‎        del.TextScaled = true
+‎        del.BackgroundColor3 = Color3.fromRGB(200,50,50)
+‎        del.TextColor3 = Color3.new(1,1,1)
+‎        Instance.new("UICorner", del).CornerRadius = UDim.new(0,8)
+‎
+‎        tp.MouseButton1Click:Connect(function()
+‎            local cf = tableToCF(cp)
+‎            if cf and HRP then HRP.CFrame = cf end
+‎        end)
+‎        del.MouseButton1Click:Connect(function()
+‎            table.remove(DATA.checkpoints, i)
+‎            saveToFile()
+‎            refreshList()
+‎        end)
+‎    end
+‎
+‎    scroll.CanvasSize = UDim2.new(0, 0, 0, listLayout.AbsoluteContentSize.Y + 12)
+‎end
+‎
+‎-- ---------- Button behaviours ----------
+‎btnSave.MouseButton1Click:Connect(function()
+‎    if HRP then
+‎        table.insert(DATA.checkpoints, cfToTable(HRP.CFrame))
+‎        saveToFile()
+‎        refreshList()
+‎        pcall(function() StarterGui:SetCore("SendNotification", {Title="Helvietra VIP", Text="Checkpoint saved", Duration=2}) end)
+‎    end
+‎end)
+‎
+‎btnStart.MouseButton1Click:Connect(function()
+‎    DATA.auto = not DATA.auto
+‎    btnStart.Text = DATA.auto and "⏸ STOP" or "▶ START"
+‎    if DATA.auto then
+‎        spawn(function()
+‎            while DATA.auto do
+‎                for _, cp in ipairs(DATA.checkpoints) do
+‎                    if not DATA.auto then break end
+‎                    local cf = tableToCF(cp)
+‎                    if cf and HRP then HRP.CFrame = cf end
+‎                    local waitTime = tonumber(DATA.delay) or 1
+‎                    local elapsed = 0
+‎                    while elapsed < waitTime do
+‎                        if not DATA.auto then break end
+‎                        task.wait(0.1)
+‎                        elapsed = elapsed + 0.1
+‎                    end
+‎                end
+‎                task.wait(0.1)
+‎            end
+‎        end)
+‎    end
+‎end)
+‎
+‎btnAutoResp.MouseButton1Click:Connect(function()
+‎    DATA.autorespawn = not DATA.autorespawn
+‎    if DATA.autorespawn then
+‎        btnAutoResp.Text = "AUTO RESPAWN: ON"; btnAutoResp.BackgroundColor3 = Color3.fromRGB(60,180,100)
+‎    else
+‎        btnAutoResp.Text = "AUTO RESPAWN: OFF"; btnAutoResp.BackgroundColor3 = Color3.fromRGB(140,120,210)
+‎    end
+‎end)
+‎
+‎btnClear.MouseButton1Click:Connect(function()
+‎    if #DATA.checkpoints > 0 then
+‎        DATA.checkpoints = {}
+‎        saveToFile()
+‎        refreshList()
+‎        pcall(function() StarterGui:SetCore("SendNotification", {Title="Helvietra VIP", Text="All checkpoints cleared", Duration=2}) end)
+‎    else
+‎        pcall(function() StarterGui:SetCore("SendNotification", {Title="Helvietra VIP", Text="No checkpoints to clear", Duration=2}) end)
+‎    end
+‎end)
+‎
+‎btnDelayMinus.MouseButton1Click:Connect(function()
+‎    DATA.delay = math.max(0.5, (DATA.delay or 1) - 0.5)
+‎    delayLabel.Text = tostring(DATA.delay)
+‎    saveToFile()
+‎end)
+‎btnDelayPlus.MouseButton1Click:Connect(function()
+‎    DATA.delay = (DATA.delay or 1) + 0.5
+‎    delayLabel.Text = tostring(DATA.delay)
+‎    saveToFile()
+‎end)
+‎
+‎-- quick top +/- scale
+‎btnInc.MouseButton1Click:Connect(function()
+‎    DATA.scale = math.clamp((DATA.scale or 0.9) + 0.05, MIN_SCALE, MAX_SCALE)
+‎    local newSize = UDim2.new(0, BASE_W * DATA.scale, 0, BASE_H * DATA.scale)
+‎    TweenService:Create(main, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = newSize}):Play()
+‎    local fill = (DATA.scale - MIN_SCALE) / (MAX_SCALE - MIN_SCALE)
+‎    sliderFill:TweenSize(UDim2.new(fill,0,1,0), Enum.EasingDirection.Out, Enum.EasingStyle.Quad, 0.16, true)
+‎    scaleLabel.Text = "Scale: " .. tostring(math.floor(DATA.scale * 100)) .. "%"
+‎    saveToFile()
+‎end)
+‎btnDec.MouseButton1Click:Connect(function()
+‎    DATA.scale = math.clamp((DATA.scale or 0.9) - 0.05, MIN_SCALE, MAX_SCALE)
+‎    local newSize = UDim2.new(0, BASE_W * DATA.scale, 0, BASE_H * DATA.scale)
+‎    TweenService:Create(main, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = newSize}):Play()
+‎    local fill = (DATA.scale - MIN_SCALE) / (MAX_SCALE - MIN_SCALE)
+‎    sliderFill:TweenSize(UDim2.new(fill,0,1,0), Enum.EasingDirection.Out, Enum.EasingStyle.Quad, 0.16, true)
+‎    scaleLabel.Text = "Scale: " .. tostring(math.floor(DATA.scale * 100)) .. "%"
+‎    saveToFile()
+‎end)
+‎
+‎-- (=) collapse toggle (keep title & top small btns visible)
+‎local collapsed = false
+‎btnCollapse.MouseButton1Click:Connect(function()
+‎    collapsed = not collapsed
+‎    for _, child in pairs(main:GetChildren()) do
+‎        if child ~= title and child ~= btnCollapse and child ~= btnInc and child ~= btnDec and child ~= btnX and child ~= gloss and child ~= mainCorner and child ~= mainStroke then
+‎            pcall(function() child.Visible = not collapsed end)
+‎        end
+‎    end
+‎    if collapsed then
+‎        TweenService:Create(main, TweenInfo.new(0.22), {Size = UDim2.new(0, BASE_W * DATA.scale, 0, 72)}):Play()
+‎    else
+‎        TweenService:Create(main, TweenInfo.new(0.22), {Size = UDim2.new(0, BASE_W * DATA.scale, 0, BASE_H * DATA.scale)}):Play()
+‎    end
+‎end)
+‎
+‎-- ---------- MINIMIZE X (fade-out) -> show neon "Helvietra VIPP" ----------
+‎local minimizedBtn = nil
+‎local function showRestoreText()
+‎    if minimizedBtn and minimizedBtn.Parent then minimizedBtn:Destroy() end
+‎    minimizedBtn = Instance.new("TextButton", screenGui)
+‎    minimizedBtn.Name = "RestoreHelvietra"
+‎    minimizedBtn.AnchorPoint = Vector2.new(0.5, 1)
+‎    minimizedBtn.Position = UDim2.new(0.5, 0, 0.98, 0)
+‎    minimizedBtn.Size = UDim2.new(0, 260, 0, 34)
+‎    minimizedBtn.Text = "Helvietra VIPP"
+‎    minimizedBtn.Font = Enum.Font.GothamBold
+‎    minimizedBtn.TextScaled = true
+‎    minimizedBtn.TextColor3 = Color3.fromRGB(0,200,255) -- neon blue
+‎    minimizedBtn.BackgroundTransparency = 1
+‎    minimizedBtn.BorderSizePixel = 0
+‎    -- pulse effect
+‎    local pulse = TweenService:Create(minimizedBtn, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {TextTransparency = 0.15})
+‎    pcall(function() pulse:Play() end)
+‎    -- restore on click
+‎    minimizedBtn.MouseButton1Click:Connect(function()
+‎        if minimizedBtn and minimizedBtn.Parent then minimizedBtn:Destroy() end
+‎        main.Visible = true
+‎        main.BackgroundTransparency = 1
+‎        local targetSize = UDim2.new(0, BASE_W * (DATA.scale or 0.9), 0, BASE_H * (DATA.scale or 0.9))
+‎        TweenService:Create(main, TweenInfo.new(0.42, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundTransparency = 0}):Play()
+‎        TweenService:Create(main, TweenInfo.new(0.42, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = targetSize}):Play()
+‎        -- ensure children visible
+‎        for _, ch in pairs(main:GetChildren()) do pcall(function() ch.Visible = true end) end
+‎    end)
+‎end
+‎
+‎btnX.MouseButton1Click:Connect(function()
+‎    -- fade out and hide
+‎    TweenService:Create(main, TweenInfo.new(0.36, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundTransparency = 1}):Play()
+‎    TweenService:Create(main, TweenInfo.new(0.36, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = UDim2.new(0, BASE_W * 0.7, 0, BASE_H * 0.7)}):Play()
+‎    task.delay(0.36, function()
+‎        main.Visible = false
+‎        showRestoreText()
+‎    end)
+‎end)
+‎
+‎-- ---------- OPEN BUTTON behaviour (show GUI with fade-in). Open button remains visible and draggable ----------
+‎openBtn.MouseButton1Click:Connect(function()
+‎    if main.Visible then
+‎        -- small nudge to show responsiveness
+‎        pcall(function() TweenService:Create(openBtn, TweenInfo.new(0.08), {Size = UDim2.new(0, 216, 0, 42)}):Play() end)
+‎        task.delay(0.08, function() pcall(function() TweenService:Create(openBtn, TweenInfo.new(0.08), {Size = UDim2.new(0, 220, 0, 44)}):Play() end) end)
+‎        return
+‎    end
+‎    main.Visible = true
+‎    main.BackgroundTransparency = 1
+‎    main.Size = UDim2.new(0, BASE_W * 0.75, 0, BASE_H * 0.75)
+‎    TweenService:Create(main, TweenInfo.new(0.42, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundTransparency = 0}):Play()
+‎    TweenService:Create(main, TweenInfo.new(0.42, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = UDim2.new(0, BASE_W * (DATA.scale or 0.9), 0, BASE_H * (DATA.scale or 0.9))}):Play()
+‎end)
+‎
+‎-- ---------- Auto-respawn: teleport to last checkpoint after respawn ----------
+‎local function onChar(ch)
+‎    local humanoid = ch:WaitForChild("Humanoid")
+‎    humanoid.Died:Connect(function()
+‎        if DATA.autorespawn then
+‎            player.CharacterAdded:Wait()
+‎            updateHRP()
+‎            task.wait(0.8)
+‎            local last = DATA.checkpoints[#DATA.checkpoints]
+‎            if last and HRP then
+‎                local cf = tableToCF(last)
+‎                if cf then pcall(function() HRP.CFrame = cf end) end
+‎            end
+‎        end
+‎    end)
+‎end
+‎if player.Character then onChar(player.Character) end
+‎player.CharacterAdded:Connect(onChar)
+‎
+‎-- ---------- Initialize ----------
+‎refreshList()
+‎DATA.scale = math.clamp(DATA.scale or 0.9, MIN_SCALE, MAX_SCALE)
+‎local initialSize = UDim2.new(0, BASE_W * DATA.scale, 0, BASE_H * DATA.scale)
+‎main.Size = initialSize
+‎scaleLabel.Text = "Scale: " .. tostring(math.floor(DATA.scale * 100)) .. "%"
+‎delayLabel.Text = tostring(DATA.delay or 2)
+‎if DATA.autorespawn then btnAutoResp.Text = "AUTO RESPAWN: ON"; btnAutoResp.BackgroundColor3 = Color3.fromRGB(60,180,100) end
+‎
+‎-- fade-in on first open is via open button; we still ensure main hidden at start
+‎main.Visible = false
+‎
+‎-- final save to disk
+‎saveToFile()
+‎
+‎print("[HelvietraVIP v3.9] Loaded — Spacious Neon (Light theme), draggable Open button, improved spacing")
+‎
